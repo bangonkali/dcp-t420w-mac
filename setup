@@ -1,0 +1,123 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+set -eu
+
+cd -P "$(dirname "$0")"
+repo=$PWD
+queue=DCP_T420W_Open
+description='Brother DCP-T420W (Open)'
+ppd=/Library/Printers/PPDs/Contents/Resources/DCP-T420W-Open.ppd
+filter=/Library/Printers/DCP-T420W-Open/rastertobrother
+# macOS can serve local printing over this socket with TCP 631 disabled.
+export CUPS_SERVER=/private/var/run/cupsd
+export LC_ALL=C
+
+usage() {
+    cat <<'USAGE'
+Usage: ./setup check|install|install-system [ipp://printer.local:631/ipp/print]
+
+check           Discover the Brother and validate a print ticket without printing.
+install         Install the model-specific MIT driver and native queue.
+install-system  Configure the same queue with the macOS IPP Everywhere driver.
+
+Without a URI, discover the DCP-T420W on the local network using Bonjour.
+USAGE
+}
+
+fail() { echo "$*" >&2; exit 1; }
+mode=${1:-}
+case "$mode" in
+    check|install|install-system) ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+esac
+[ "$#" -le 2 ] || { usage >&2; exit 2; }
+
+uri=${2:-}
+if [ -z "$uri" ]; then
+    echo "Looking for a Brother DCP-T420W on this network…" >&2
+    devices=$(/usr/bin/ippfind -T 4 _ipp._tcp.local. --txt-usb_MDL '^DCP-T420W$' --print) || devices=
+    case "$devices" in
+        '') echo 'No DCP-T420W discovered. Wake the printer and check that it is on this network.' >&2 ;;
+        *'
+'*) echo 'Multiple Brother printers found.' >&2
+            printf '%s\n' "$devices" | /usr/bin/awk '{ print NR ") " $0 }' >&2 ;;
+        *) uri=$devices ;;
+    esac
+    if [ -z "$uri" ]; then
+        [ "$mode" != check ] && [ -t 0 ] ||
+            fail 'Run again with the complete printer URI, for example ipp://printer.local:631/ipp/print.'
+        if [ -n "$devices" ]; then
+            printf 'Enter a printer number or its complete IPP URI (Return to quit): ' >&2
+        else
+            printf 'Enter an IPP URI such as ipp://printer.local:631/ipp/print (Return to quit): ' >&2
+        fi
+        IFS= read -r selection || exit 1
+        case "$selection" in
+            '') fail 'Setup stopped. Run the installer again when the printer is available.' ;;
+            *[!0-9]*) uri=$selection ;;
+            *) uri=$(printf '%s\n' "$devices" | /usr/bin/awk -v choice="$selection" 'NR == choice');
+               [ -n "$uri" ] || fail 'That printer number is not in the list.' ;;
+        esac
+    fi
+fi
+case "$uri" in
+    ipp://*|ipps://*) ;;
+    *) fail 'Expected a complete ipp:// or ipps:// printer URI.' ;;
+esac
+
+echo "Checking $uri"
+/usr/bin/ipptool -4 -T 6 -t "$uri" "$repo/checks/device.test" ||
+    /usr/bin/ipptool -6 -T 6 -t "$uri" "$repo/checks/device.test" ||
+    fail 'The device or job ticket did not pass verification. Check the URI and local network access.'
+[ "$mode" != check ] || exit 0
+
+# Only reconfigure a queue created for this printer. Leave other queues,
+# queued jobs, the default printer and printer sharing preferences alone.
+/usr/bin/lpstat -r | /usr/bin/grep -qx 'scheduler is running' ||
+    fail 'The local CUPS scheduler is unavailable.'
+if /usr/bin/lpstat -p "$queue" >/dev/null 2>&1; then
+    current=$(/usr/bin/lpstat -v "$queue")
+    [ "${current#*: }" = "$uri" ] &&
+        /usr/bin/lpstat -l -p "$queue" | /usr/bin/grep -Fqx "	Description: $description" ||
+        fail "Queue $queue already exists with a different address or description. Inspect it in Printers & Scanners."
+    [ -z "$(/usr/bin/lpstat -o "$queue")" ] ||
+        fail "Finish or cancel pending jobs in $queue before changing its driver."
+fi
+
+if [ "$mode" = install ]; then
+    # The release ZIP carries a prebuilt package. Source checkouts build it
+    # locally; only that path uses Command Line Tools.
+    install_files=true
+    if [ ! -f driver.pkg ]; then
+        [ -f print/Makefile ] || fail 'The driver package is missing. Extract the entire release ZIP and try again.'
+        /usr/bin/make -C print
+        if /usr/bin/cmp -s print/build/rastertobrother "$filter" &&
+           /usr/bin/cmp -s print/DCP-T420W-Open.ppd "$ppd" &&
+           /usr/bin/cmp -s print/LICENSE.hwisu /Library/Printers/DCP-T420W-Open/LICENSE.hwisu; then
+            install_files=false
+        fi
+    fi
+    if [ "$install_files" = true ]; then
+        # Stage outside Desktop/Documents so macOS Installer can read the
+        # payload even when it cannot access the checkout under privacy rules.
+        stage=$(/usr/bin/mktemp -d /private/tmp/dcp-t420w-install.XXXXXXXX)
+        trap 'rm -rf "$stage"' EXIT
+        trap 'exit 1' HUP INT TERM
+        if [ -f driver.pkg ]; then
+            /bin/cp driver.pkg "$stage/driver.pkg"
+        else
+            /bin/sh print/package.sh "$stage/driver.pkg"
+        fi
+        echo 'macOS needs administrator authorization to install the driver files.'
+        /usr/bin/sudo /usr/sbin/installer -pkg "$stage/driver.pkg" -target /
+    fi
+    /usr/bin/cupstestppd -q "$ppd"
+    set -- -P "$ppd"
+else
+    set -- -m everywhere
+fi
+/usr/sbin/lpadmin -p "$queue" -v "$uri" -D "$description" "$@" -o printer-is-shared=false -E
+/usr/bin/lpstat -v "$queue"
+/usr/bin/lpoptions -p "$queue" -l
+echo "Ready for a test page. Press Command-P and choose $description."

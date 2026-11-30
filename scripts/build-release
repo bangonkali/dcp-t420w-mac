@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+set -eu
+[ "$#" = 1 ] && [ -n "$1" ] || { echo 'Usage: ./scripts/build-release vMAJOR.MINOR.PATCH' >&2; exit 2; }
+tag=$1
+cd -P "$(dirname "$0")/.."
+root=$PWD
+mkdir -p build
+stage=$(/usr/bin/mktemp -d "$root/build/.release.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# package.sh validates the tag before it becomes part of any filename.
+/bin/sh print/package.sh "$stage/driver.pkg" "$tag"
+name=DCP-T420W-macOS-$tag
+folder=$stage/$name
+mkdir -p "$folder/Driver/checks"
+/usr/bin/install -m 0755 packaging/Install.command "$folder/Install.command"
+/usr/bin/install -m 0644 docs/Installation.txt "$folder/Installation.txt"
+/usr/bin/install -m 0755 setup "$folder/Driver/setup"
+/usr/bin/install -m 0644 checks/device.test "$folder/Driver/checks/device.test"
+mv "$stage/driver.pkg" "$folder/Driver/driver.pkg"
+/usr/bin/install -m 0644 LICENSE "$folder/LICENSE"
+/usr/bin/install -m 0644 print/LICENSE.hwisu "$folder/LICENSE.hwisu"
+/usr/bin/install -m 0644 print/testpage-a4.pdf "$folder/Test Page A4.pdf"
+/usr/bin/ditto -c -k --keepParent --norsrc --noextattr --noqtn "$folder" "$stage/download.zip"
+mv -f "$stage/download.zip" "$root/build/$name.zip"
+echo "Created $root/build/$name.zip"

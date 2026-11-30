@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT
+{
+  NAME "Brother DCP-T420W supports the required PWG Raster format"
+  OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR language attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR keyword requested-attributes printer-make-and-model,document-format-supported,pwg-raster-document-type-supported
+  STATUS successful-ok
+  EXPECT printer-make-and-model WITH-VALUE "/^[Bb]rother DCP-T420W$/"
+  EXPECT document-format-supported WITH-VALUE image/pwg-raster
+  EXPECT pwg-raster-document-type-supported WITH-VALUE srgb_8
+  EXPECT pwg-raster-document-type-supported WITH-VALUE sgray_8
+}
+{
+  NAME "Printer accepts an A4 plain-paper color job ticket (no page submitted)"
+  OPERATION Validate-Job
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR language attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR boolean ipp-attribute-fidelity true
+  ATTR mimeMediaType document-format image/pwg-raster
+  GROUP job-attributes-tag
+  ATTR collection media-col {
+    MEMBER collection media-size {
+      MEMBER integer x-dimension 21000
+      MEMBER integer y-dimension 29700
+    }
+    MEMBER keyword media-type stationery
+  }
+  ATTR integer copies 1
+  ATTR keyword print-color-mode color
+  ATTR resolution printer-resolution 600dpi
+  ATTR enum print-quality 4
+  STATUS successful-ok
+}

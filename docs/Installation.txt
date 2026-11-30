@@ -1,0 +1,41 @@
+Brother DCP-T420W for macOS
+
+Install over Wi-Fi
+
+1. Turn on the printer. Connect the Mac and the printer to the same network.
+2. In the extracted folder, double-click Install.command. Keep the Driver folder
+   next to it. Terminal opens and looks for the printer.
+3. If several printers appear, enter the number beside yours. If discovery fails,
+   enter the full IPP address when prompted, for example
+   ipp://printer.local:631/ipp/print. Substitute your printer's hostname or IP.
+4. Enter your Mac administrator password when asked. Terminal hides the
+   characters as you type. Wait for the ready message.
+
+First print
+
+Load A4 plain paper. Open a document in any Mac app, press Command-P, choose
+Brother DCP-T420W (Open) and print one copy.
+
+For borderless output, select a Paper Size ending in (Borderless) and choose
+the paper type you loaded. Available sizes are A4, US Letter, A6, 3.5 × 5,
+4 × 6, 5 × 7 and 5 × 8 inches. If the image and sheet have different proportions,
+use the app's fill or crop control and check the preview.
+
+Scan
+
+Place the original face down. Open Image Capture, select Brother DCP-T420W under
+Shared, choose Show Details and click Scan. In Preview, use File → Import from
+Scanner. Scanning uses the driver supplied with macOS.
+
+Help
+
+If the installer cannot see the printer, wake it, check that the Mac is on the
+same network, and allow local network access if macOS asks. You can open
+Install.command again to retry.
+
+If macOS blocks the unnotarized launcher, check that the ZIP came from the
+project's GitHub release. After trying to open Install.command, an Open Anyway
+option for that item may appear in System Settings → Privacy & Security.
+
+For release downloads, verification instructions and source code, visit
+https://github.com/bangonkali/dcp-t420w-mac
