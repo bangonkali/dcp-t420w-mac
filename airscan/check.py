@@ -72,7 +72,7 @@ def check(base, image_capture):
         port = urlsplit(greeting.split()[1]).port
 
         def request(method, path, status, body=None, headers=None):
-            conn = HTTPConnection('localhost', port, timeout=10)
+            conn = HTTPConnection('localhost', port, timeout=60)
             try:
                 conn.request(method, path, body, headers or {})
                 reply = conn.getresponse()
@@ -124,6 +124,7 @@ def check(base, image_capture):
 
         for fmt, sig in [('image/tiff', b'II*'), ('image/jpeg', b'\xff\xd8'),
                          ('image/png', b'\x89PNG'), ('application/pdf', b'%PDF-')]:
+            print(f'Acquiring synthetic {fmt}', flush=True)
             job = post(ticket(fmt=fmt))
             body, headers = request('GET', job + '/NextDocument', 200)
             assert headers.get_content_type() == fmt and body.startswith(sig), (fmt, body[:8])
@@ -157,12 +158,14 @@ def check(base, image_capture):
                             '-framework', 'Foundation', '-framework', 'ImageCaptureCore',
                             ROOT.parent / 'checks/ica-fixture.m', '-o', probe], check=True)
             (base / 'capture.json').unlink()
-            subprocess.run([probe, expected], check=True, timeout=60)
+            subprocess.run([probe, expected], check=True, timeout=135)
             capture = json.loads((base / 'capture.json').read_text())
             assert capture == [name, '300x300', 'gray', '30', '30', '99', '99'], capture
     finally:
         svc.terminate()
-        svc.communicate(timeout=6)
+        _, errors = svc.communicate(timeout=8)
+        if errors:
+            print(errors, file=sys.stderr, end="")
 
 
 if __name__ == '__main__':

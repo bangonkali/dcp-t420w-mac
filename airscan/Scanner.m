@@ -243,6 +243,30 @@ static BOOL convert(ScanJob *job, NSURL *tiff) {
         @(x0).stringValue, @(y0).stringValue, @(x1 - x0).stringValue, @(y1 - y0).stringValue
     ];
     task.standardInput = NSFileHandle.fileHandleWithNullDevice;
+    // Requests run on GCD workers. Observe child termination independently of
+    // the launching thread's run loop, including when a client cancels a job.
+    __weak ScanJob *weakJob = job;
+    task.terminationHandler = ^(NSTask *finishedTask) {
+        ScanJob *finished = weakJob;
+        if (!finished)
+            return;
+        BOOL ok = finishedTask.terminationStatus == 0 && convert(finished, tiff);
+        [self->_lock lock];
+        finished.task = nil;
+        finished.failed = !ok;
+        finished.finished = [NSDate date];
+        if (finished.canceled && self->_active == finished)
+            self->_active = nil;
+        [self->_lock broadcast];
+        [self->_lock unlock];
+        // A client can close without ever asking for its image.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 121 * NSEC_PER_SEC),
+                       dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                         [self->_lock lock];
+                         [self expireLocked];
+                         [self->_lock unlock];
+                       });
+    };
     if (![task launchAndReturnError:&error]) {
         [_lock unlock];
         return 500;
@@ -251,24 +275,6 @@ static BOOL convert(ScanJob *job, NSURL *tiff) {
     _active = job;
     *location = job.path;
     [_lock unlock];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-      [task waitUntilExit];
-      BOOL ok = task.terminationStatus == 0 && convert(job, tiff);
-      [self->_lock lock];
-      job.failed = !ok;
-      job.finished = [NSDate date];
-      if (job.canceled && self->_active == job)
-          self->_active = nil;
-      [self->_lock broadcast];
-      [self->_lock unlock];
-      // A client can close without ever asking for its image.
-      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 121 * NSEC_PER_SEC),
-                     dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-                       [self->_lock lock];
-                       [self expireLocked];
-                       [self->_lock unlock];
-                     });
-    });
     return 201;
 }
 - (NSInteger)cancelJob:(NSString *)path {

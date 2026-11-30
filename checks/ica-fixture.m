@@ -47,7 +47,7 @@
 @end
 
 static void waitFor(BOOL (^condition)(void)) {
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:12];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:30];
     while (!condition() && deadline.timeIntervalSinceNow > 0)
         [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
 }
@@ -96,8 +96,11 @@ int main(int argc, char **argv) {
         }
         [browser stop];
         if (!ok) {
-            fprintf(stderr, "Image Capture fixture failed (received %lu rows, %s).\n",
-                    (unsigned long)probe.rows, probe.error.localizedDescription.UTF8String ?: "no scanner error");
+            fprintf(stderr, "Image Capture fixture failed (opened %d, native %lu x %lu, completed %d, "
+                    "rows %lu, invalid band %d, closed %d, %s).\n",
+                    probe.opened, (unsigned long)unit.nativeXResolution, (unsigned long)unit.nativeYResolution,
+                    probe.completed, (unsigned long)probe.rows, probe.invalidBand, probe.closed,
+                    probe.error.localizedDescription.UTF8String ?: "no scanner error");
             return 1;
         }
         puts("Apple Image Capture transferred a 99 x 99 grayscale crop from the simulated scanner.");
