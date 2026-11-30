@@ -14,8 +14,11 @@ trap 'exit 1' HUP INT TERM
 /bin/sh print/package.sh "$stage/driver.pkg" "$tag"
 name=DCP-T420W-macOS-$tag
 folder=$stage/$name
-mkdir -p "$folder/Driver/checks"
+mkdir -p "$folder/Driver/checks" "$folder/Driver/airscan" "$folder/Driver/print"
 /usr/bin/install -m 0755 packaging/Install.command "$folder/Install.command"
+/usr/bin/install -m 0755 packaging/Enable-Fine.command "$folder/Enable Fine Printing.command"
+/usr/bin/install -m 0755 airscan/service "$folder/Driver/airscan/service"
+/usr/bin/install -m 0755 print/check-fine "$folder/Driver/print/check-fine"
 /usr/bin/install -m 0644 docs/Installation.txt "$folder/Installation.txt"
 /usr/bin/install -m 0755 setup "$folder/Driver/setup"
 /usr/bin/install -m 0644 checks/device.test "$folder/Driver/checks/device.test"

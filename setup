@@ -7,27 +7,70 @@ repo=$PWD
 queue=DCP_T420W_Open
 description='Brother DCP-T420W (Open)'
 ppd=/Library/Printers/PPDs/Contents/Resources/DCP-T420W-Open.ppd
-filter=/Library/Printers/DCP-T420W-Open/rastertobrother
 # macOS can serve local printing over this socket with TCP 631 disabled.
 export CUPS_SERVER=/private/var/run/cupsd
 export LC_ALL=C
 
 usage() {
     cat <<'USAGE'
-Usage: ./setup check|install|install-system [ipp://printer.local:631/ipp/print]
+Usage: ./setup check|install|install-fine|install-system [PRINTER-IP | HOSTNAME | IPP-URI]
+       ./setup disable-scanner
 
 check           Discover the Brother and validate a print ticket without printing.
-install         Install the model-specific MIT driver and native queue.
+install         Install the IPP print queue and the high-resolution Image Capture scanner.
+install-fine    Add the optional vendor-language photo queue after checking this unit.
+disable-scanner Remove the Open Scanner service for this Mac user.
 install-system  Configure the same queue with the macOS IPP Everywhere driver.
 
-Without a URI, discover the DCP-T420W on the local network using Bonjour.
+Without an address, discover the DCP-T420W on the local network using Bonjour.
+Setup prefers an advertised secure IPP (ipps://) service for the same printer.
 USAGE
 }
 
 fail() { echo "$*" >&2; exit 1; }
+
+# The same unit can publish both _ipp and _ipps. Group its registrations by
+# the printer UUID, keeping different units with the same model name separate.
+discover_printers() {
+    /usr/bin/ippfind -T 4 _ipp._tcp.local. _ipps._tcp.local. --txt-usb_MDL '^DCP-T420W$' \
+        --exec /usr/bin/printf '%s\t%s\n' '{txt_UUID}' '{service_uri}' ';' |
+        /usr/bin/awk -F '\t' '
+            NF == 2 && $2 ~ /^ipps?:\/\// {
+                key = $1 ? tolower($1) : $2
+                if (!(key in uri)) order[++count] = key
+                if (!(key in uri) || $2 ~ /^ipps:/) uri[key] = $2
+            }
+            END { for (i = 1; i <= count; i++) print uri[order[i]] }
+        '
+}
+
+# Some firmware accepts a TLS connection without completing an IPP response.
+# ipptool's per-I/O timeout does not bound the entire exchange.
+run_ipptool() {
+    if [ -x /usr/bin/timeout ]; then
+        /usr/bin/timeout -k 2 15 /usr/bin/ipptool "$@"
+    else
+        /usr/bin/perl -e 'alarm 15; exec @ARGV or exit 127' /usr/bin/ipptool "$@"
+    fi
+}
+
+# When an existing project queue moves from IPP to IPPS (or from a hostname
+# to an explicit IP), independently ask both endpoints for their printer UUID.
+printer_uuid() {
+    info=/usr/share/cups/ipptool/get-printer-attributes.test
+    attributes=$(run_ipptool -4 -T 6 -tv "$1" "$info" 2>/dev/null) ||
+        attributes=$(run_ipptool -6 -T 6 -tv "$1" "$info" 2>/dev/null) || return 1
+    printf '%s\n' "$attributes" | /usr/bin/awk '
+        $1 == "printer-uuid" && $2 == "(uri)" && $3 == "=" && length($4) == 45 &&
+            tolower($4) ~ /^urn:uuid:[0-9a-f-]+$/ {
+            print tolower($4); exit
+        }'
+}
+
 mode=${1:-}
 case "$mode" in
-    check|install|install-system) ;;
+    check|install|install-system|install-fine) ;;
+    disable-scanner) exec /bin/sh airscan/service disable ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
 esac
@@ -36,7 +79,7 @@ esac
 uri=${2:-}
 if [ -z "$uri" ]; then
     echo "Looking for a Brother DCP-T420W on this network…" >&2
-    devices=$(/usr/bin/ippfind -T 4 _ipp._tcp.local. --txt-usb_MDL '^DCP-T420W$' --print) || devices=
+    devices=$(discover_printers)
     case "$devices" in
         '') echo 'No DCP-T420W discovered. Wake the printer and check that it is on this network.' >&2 ;;
         *'
@@ -46,11 +89,11 @@ if [ -z "$uri" ]; then
     esac
     if [ -z "$uri" ]; then
         [ "$mode" != check ] && [ -t 0 ] ||
-            fail 'Run again with the complete printer URI, for example ipp://printer.local:631/ipp/print.'
+            fail 'Run again with a printer IP address, hostname or full IPP URI.'
         if [ -n "$devices" ]; then
-            printf 'Enter a printer number or its complete IPP URI (Return to quit): ' >&2
+            printf 'Enter a printer number or its address (Return to quit): ' >&2
         else
-            printf 'Enter an IPP URI such as ipp://printer.local:631/ipp/print (Return to quit): ' >&2
+            printf 'Enter a printer IP, hostname or full IPP URI (Return to quit): ' >&2
         fi
         IFS= read -r selection || exit 1
         case "$selection" in
@@ -63,14 +106,38 @@ if [ -z "$uri" ]; then
 fi
 case "$uri" in
     ipp://*|ipps://*) ;;
-    *) fail 'Expected a complete ipp:// or ipps:// printer URI.' ;;
+    \[*\]) uri="ipp://$uri:631/ipp/print" ;;
+    *:*:*)
+        case "$uri" in *[!a-fA-F0-9:.%]*) fail 'Use a bracketed IPv6 address or complete IPP URI.' ;; esac
+        uri="ipp://[$uri]:631/ipp/print" ;;
+    *[!a-zA-Z0-9.-]*|'') fail 'Expected a hostname, IP address or complete IPP URI.' ;;
+    *) uri="ipp://$uri:631/ipp/print" ;;
+esac
+authority=${uri#*://}
+authority=${authority%%/*}
+case "$authority" in
+    *@*|'') fail 'Supply a printer address without embedded login details.' ;;
 esac
 
 echo "Checking $uri"
-/usr/bin/ipptool -4 -T 6 -t "$uri" "$repo/checks/device.test" ||
-    /usr/bin/ipptool -6 -T 6 -t "$uri" "$repo/checks/device.test" ||
+run_ipptool -4 -T 6 -t "$uri" "$repo/checks/device.test" ||
+    run_ipptool -6 -T 6 -t "$uri" "$repo/checks/device.test" ||
     fail 'The device or job ticket did not pass verification. Check the URI and local network access.'
 [ "$mode" != check ] || exit 0
+
+case "$authority" in
+    \[*\]*) host=${authority#\[}; host=${host%%\]*}; lpd_host="[$host]" ;;
+    *) host=${authority%%:*}; lpd_host=$host ;;
+esac
+[ -n "$host" ] || fail 'The printer hostname is missing.'
+device_uri=$uri
+if [ "$mode" = install-fine ]; then
+    queue=DCP_T420W_Fine
+    description='Brother DCP-T420W (Fine)'
+    ppd=/Library/Printers/PPDs/Contents/Resources/DCP-T420W-Fine.ppd
+    /bin/sh print/check-fine "$host"
+    device_uri="lpd://$lpd_host/binary_P1"
+fi
 
 # Only reconfigure a queue created for this printer. Leave other queues,
 # queued jobs, the default printer and printer sharing preferences alone.
@@ -78,37 +145,39 @@ echo "Checking $uri"
     fail 'The local CUPS scheduler is unavailable.'
 if /usr/bin/lpstat -p "$queue" >/dev/null 2>&1; then
     current=$(/usr/bin/lpstat -v "$queue")
-    [ "${current#*: }" = "$uri" ] &&
-        /usr/bin/lpstat -l -p "$queue" | /usr/bin/grep -Fqx "	Description: $description" ||
-        fail "Queue $queue already exists with a different address or description. Inspect it in Printers & Scanners."
+    /usr/bin/lpstat -l -p "$queue" | /usr/bin/grep -Fqx "	Description: $description" ||
+        fail "Queue $queue already exists with a different description. Inspect it in Printers & Scanners."
+    current_uri=${current#*: }
+    if [ "$current_uri" != "$device_uri" ]; then
+        [ "$mode" != install-fine ] || fail "The existing Fine queue points to a different printer."
+        old_uuid=$(printer_uuid "$current_uri") && new_uuid=$(printer_uuid "$uri") &&
+            [ -n "$old_uuid" ] && [ "$old_uuid" = "$new_uuid" ] ||
+            fail "Could not confirm both addresses identify the same printer. Inspect $queue in Printers & Scanners."
+    fi
     [ -z "$(/usr/bin/lpstat -o "$queue")" ] ||
         fail "Finish or cancel pending jobs in $queue before changing its driver."
 fi
 
-if [ "$mode" = install ]; then
-    # The release ZIP carries a prebuilt package. Source checkouts build it
-    # locally; only that path uses Command Line Tools.
-    install_files=true
-    if [ ! -f driver.pkg ]; then
-        [ -f print/Makefile ] || fail 'The driver package is missing. Extract the entire release ZIP and try again.'
-        /usr/bin/make -C print
-        if /usr/bin/cmp -s print/build/rastertobrother "$filter" &&
-           /usr/bin/cmp -s print/DCP-T420W-Open.ppd "$ppd" &&
-           /usr/bin/cmp -s print/LICENSE.hwisu /Library/Printers/DCP-T420W-Open/LICENSE.hwisu; then
-            install_files=false
-        fi
+if [ "$mode" != install-system ]; then
+    # Installer cannot always read a Desktop/Downloads checkout. Use a
+    # private staging directory and compare the complete packaged payload.
+    stage=$(/usr/bin/mktemp -d /private/tmp/dcp-t420w-install.XXXXXXXX)
+    trap 'rm -rf "$stage"' EXIT
+    trap 'exit 1' HUP INT TERM
+    if [ -f driver.pkg ]; then
+        /bin/cp driver.pkg "$stage/driver.pkg"
+    else
+        [ -f print/Makefile ] || fail 'Extract the complete release ZIP and try again.'
+        /bin/sh print/package.sh "$stage/driver.pkg"
     fi
+    /usr/sbin/pkgutil --expand-full "$stage/driver.pkg" "$stage/unpacked"
+    payload="$stage/unpacked/Payload"
+    install_files=false
+    for source in "$payload"/DCP-T420W-Open/* "$payload"/PPDs/Contents/Resources/*.ppd; do
+        target="/Library/Printers/${source#"$payload"/}"
+        if ! /usr/bin/cmp -s "$source" "$target"; then install_files=true; break; fi
+    done
     if [ "$install_files" = true ]; then
-        # Stage outside Desktop/Documents so macOS Installer can read the
-        # payload even when it cannot access the checkout under privacy rules.
-        stage=$(/usr/bin/mktemp -d /private/tmp/dcp-t420w-install.XXXXXXXX)
-        trap 'rm -rf "$stage"' EXIT
-        trap 'exit 1' HUP INT TERM
-        if [ -f driver.pkg ]; then
-            /bin/cp driver.pkg "$stage/driver.pkg"
-        else
-            /bin/sh print/package.sh "$stage/driver.pkg"
-        fi
         echo 'macOS needs administrator authorization to install the driver files.'
         /usr/bin/sudo /usr/sbin/installer -pkg "$stage/driver.pkg" -target /
     fi
@@ -117,7 +186,10 @@ if [ "$mode" = install ]; then
 else
     set -- -m everywhere
 fi
-/usr/sbin/lpadmin -p "$queue" -v "$uri" -D "$description" "$@" -o printer-is-shared=false -E
+/usr/sbin/lpadmin -p "$queue" -v "$device_uri" -D "$description" "$@" -o printer-is-shared=false -E
 /usr/bin/lpstat -v "$queue"
 /usr/bin/lpoptions -p "$queue" -l
 echo "Ready for a test page. Press Command-P and choose $description."
+if [ "$mode" = install ]; then
+    /bin/sh airscan/service enable "$host"
+fi

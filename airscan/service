@@ -1,0 +1,45 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Configure a per-user LaunchAgent. No printer settings are written.
+set -eu
+label=org.dcp-t420w-open.airscan
+agents="$HOME/Library/LaunchAgents"
+plist="$agents/$label.plist"
+user_id=$(/usr/bin/id -u)
+domain=gui/$user_id
+tool=/Library/Printers/DCP-T420W-Open/dcp-airscan
+[ "$user_id" != 0 ] || { echo 'Run scanner setup as the signed-in Mac user.' >&2; exit 1; }
+case ${1:-} in
+    disable)
+        if /bin/launchctl print "$domain/$label" >/dev/null 2>&1; then
+            /bin/launchctl bootout "$domain/$label"
+        fi
+        /bin/rm -f "$plist"
+        echo 'The Open Scanner login service has been removed.'
+        exit 0 ;;
+    enable) [ "$#" -eq 2 ] && [ -n "$2" ] && [ -x "$tool" ] || exit 2 ;;
+    *) echo 'Usage: service enable PRINTER-HOST | disable' >&2; exit 2 ;;
+esac
+/bin/mkdir -p "$agents"
+temp=$(/usr/bin/mktemp "$agents/.$label.XXXXXXXX")
+trap 'rm -f "$temp"' EXIT
+trap 'exit 1' HUP INT TERM
+/usr/bin/plutil -create xml1 "$temp"
+/usr/bin/plutil -insert Label -string "$label" "$temp"
+/usr/bin/plutil -insert ProgramArguments -xml '<array/>' "$temp"
+/usr/bin/plutil -insert ProgramArguments.0 -string "$tool" "$temp"
+/usr/bin/plutil -insert ProgramArguments.1 -string "$2" "$temp"
+/usr/bin/plutil -insert KeepAlive -bool true "$temp"
+/usr/bin/plutil -insert ThrottleInterval -integer 15 "$temp"
+/usr/bin/plutil -insert ProcessType -string Background "$temp"
+fingerprint=$(/usr/bin/shasum -a 256 "$tool" | /usr/bin/cut -d ' ' -f 1)
+/usr/bin/plutil -insert EnvironmentVariables -xml '<dict/>' "$temp"
+/usr/bin/plutil -insert EnvironmentVariables.DCP_AIRSCAN_BUILD -string "$fingerprint" "$temp"
+if ! /usr/bin/cmp -s "$temp" "$plist" || ! /bin/launchctl print "$domain/$label" >/dev/null 2>&1; then
+    if /bin/launchctl print "$domain/$label" >/dev/null 2>&1; then
+        /bin/launchctl bootout "$domain/$label"
+    fi
+    /bin/mv -f "$temp" "$plist"
+    /bin/launchctl bootstrap "$domain" "$plist"
+fi
+echo 'Image Capture → Shared → Brother DCP-T420W (Open Scanner)'

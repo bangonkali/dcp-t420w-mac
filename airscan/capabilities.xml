@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scan:ScannerCapabilities xmlns:scan="http://schemas.hp.com/imaging/escl/2011/05/03"
+                          xmlns:pwg="http://www.pwg.org/schemas/2010/12/sm">
+  <pwg:Version>2.0</pwg:Version>
+  <pwg:MakeAndModel>Brother DCP-T420W (Open Scanner)</pwg:MakeAndModel>
+  <scan:Manufacturer>DCP-T420W Open</scan:Manufacturer>
+  <scan:UUID>{uuid}</scan:UUID>
+  <scan:Platen>
+    <scan:PlatenInputCaps>
+      <scan:MinWidth>1</scan:MinWidth><scan:MaxWidth>{width}</scan:MaxWidth>
+      <scan:MinHeight>1</scan:MinHeight><scan:MaxHeight>{height}</scan:MaxHeight>
+      <scan:MaxScanRegions>1</scan:MaxScanRegions>
+      <scan:SettingProfiles>
+        <scan:SettingProfile>
+          <scan:ColorModes>
+            <scan:ColorMode>RGB24</scan:ColorMode>
+            <scan:ColorMode>Grayscale8</scan:ColorMode>
+            <scan:ColorMode>BlackAndWhite1</scan:ColorMode>
+          </scan:ColorModes>
+          <scan:DocumentFormats>{formats}</scan:DocumentFormats>
+          <scan:SupportedResolutions>
+            <scan:DiscreteResolutions>{resolutions}</scan:DiscreteResolutions>
+          </scan:SupportedResolutions>
+        </scan:SettingProfile>
+      </scan:SettingProfiles>
+      <scan:SupportedIntents>
+        <scan:Intent>Document</scan:Intent><scan:Intent>Photo</scan:Intent><scan:Intent>Preview</scan:Intent>
+      </scan:SupportedIntents>
+      <scan:MaxOpticalXResolution>1200</scan:MaxOpticalXResolution>
+      <scan:MaxOpticalYResolution>2400</scan:MaxOpticalYResolution>
+      <scan:MaxPhysicalWidth>{width}</scan:MaxPhysicalWidth><scan:MaxPhysicalHeight>{height}</scan:MaxPhysicalHeight>
+    </scan:PlatenInputCaps>
+  </scan:Platen>
+</scan:ScannerCapabilities>

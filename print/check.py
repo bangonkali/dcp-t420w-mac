@@ -16,6 +16,8 @@ SIZES = {
     "Letter": "na_letter_8.5x11in",
     "Legal": "na_legal_8.5x14in",
     "Executive": "na_executive_7.25x10.5in",
+    "B5": "jis_b5_182x257mm",
+    "B6": "jis_b6_128x182mm",
     "A5": "iso_a5_148x210mm",
     "A6": "iso_a6_105x148mm",
     "FanFoldGermanLegal": "na_foolscap_8.5x13in",
@@ -88,7 +90,11 @@ def check():
         width, height = default[3]
         assert width in (4960, 4961) and height in (7015, 7016), default[3]
         assert default[4] == 19
-        for size in ("A4", "Letter", "A6", "4x6", "3.5x5", "5x7", "5x8"):
+        listed = ("A4", "Letter", "A6", "4x6", "3.5x5", "5x7", "5x8")
+        trials = ("A5", "Executive")
+        for size in trials:
+            assert f"*PageSize {size}.Borderless/{size} (Borderless Trial):" in contents
+        for size in listed + trials:
             assert f'*ImageableArea {size}.Borderless: "0 0 ' in contents, size
             fields = render(ppd, f"PageSize={size}.Borderless", "MediaType=Stationery", "cupsPrintQuality=Draft")
             assert fields[:3] == (SIZES[size], "stationery", (300, 300)), size
@@ -102,8 +108,8 @@ def check():
         for payload, expected in ((default[5], 0), (default[5][:-2], 1)):
             result = subprocess.run(args, env=env, input=payload, capture_output=True)
             assert result.returncode == expected, result.stderr.decode(errors="replace")
-    print("Passed macOS PDF → PWG Raster, 17 named sizes, custom size, color, grayscale, "
-          "7 borderless sizes on plain paper and borderless BP71.")
+    print("Passed macOS PDF → PWG Raster, 19 named sizes, custom size, color, grayscale, "
+          "7 device-listed and 2 trial borderless sizes on plain paper, and borderless BP71.")
 
 
 if __name__ == "__main__":

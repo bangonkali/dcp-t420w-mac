@@ -1,23 +1,25 @@
 # Maintaining DCP-T420W for macOS
 
-## Driver and hardware
+## Source layout
 
-- `print/DCP-T420W-Open.ppd` defines the print-dialog options and points CUPS to the installed filter. Update the PPD and `print/check.py` together when changing a size, margin or media mapping.
-- `print/rastertobrother.c` converts CUPS raster to PWG Raster. The printer accepts 300 and 600 dpi raster but advertises only 600 dpi for the IPP job resolution. Preserve the upstream MIT notice and record local source changes. [Protocol measurements](docs/protocol.md) · [Provenance](print/SOURCES.md)
-- `setup` discovers and validates the physical printer and configures the local queue. The filter path, printer description and installer package must agree. Scanning uses the system AirScan driver. [Scanner diagnostics](scan/README.md)
+- `print/` contains the standard IPP/PWG and optional Brother Fine print filters, their PPDs and regression tests. Keep the media definitions, filter mappings and tests in sync. The two queues negotiate different capabilities. Preserve the upstream MIT notice. [Transport details](docs/protocol.md) · [Provenance](print/SOURCES.md)
+- `scan/` implements Brother network acquisition on port 54921. `airscan/` publishes that helper to macOS using local-only Bonjour and eSCL. `panel/` implements opt-in push scanning. Consult the hardware measurements before changing resolution pairs, pixel conversions, region or button handling. [Feature audit](docs/features.md) · [Scanner guide](scan/README.md) · [Panel receiver](panel/README.md)
+- `setup` discovers and verifies the printer and configures queues. `airscan/service` manages the per-user LaunchAgent. Keep installed paths in these scripts, the PPDs, package and release launchers consistent.
 
 ## Verify a change
 
-Run the offline tests from the checkout on macOS with the Command Line Tools installed.
+Run on a Mac with Xcode Command Line Tools installed. These tests use generated images and local receivers.
 
 ```sh
 make -C print check
+make -C scan check
+make -C airscan
+/usr/bin/python3 airscan/check.py
+/usr/bin/python3 panel/check.py
 ```
 
-The test renders a PDF through Apple's CUPS filters and decodes the PWG output. It covers paper size and media keywords, all seven borderless choices, color, grayscale, draft resolution, a photo preset and truncated raster input.
-
-With a DCP-T420W on the network, run `./setup check` to validate the device and job ticket without using paper. For an installed queue, `lpoptions -p DCP_T420W_Open -l` lists the options that CUPS exposes. The borderless IPP test accepts a printer URI and a sheet width and height in hundredths of a millimetre. Use it to check the device accepts four zero margins for a size. [Borderless test and example command](checks/borderless.test) A physical print is needed to verify ink coverage, color and margins.
+To exercise Apple's ImageCaptureCore, run `/usr/bin/python3 airscan/check.py --image-capture` while signed in to a local Mac session. The test selects its own simulated scanner by UUID. To inspect a physical printer without sending a page, use `./setup check PRINTER-IP` and `./print/check-fine PRINTER-IP`. For an installed queue, use `lpoptions -p DCP_T420W_Open -l`. Use the IPP borderless check for firmware ticket validation. Verify ink coverage with a printed sheet and use a calibrated optical target for resolving-power measurements. [Borderless check](checks/borderless.test)
 
 ## Release
 
-Build the same downloadable ZIP locally with `./scripts/build-release v0.0.1`, substituting the intended version. On release, create an annotated tag of the form `vMAJOR.MINOR.PATCH` on the release commit and push that tag to GitHub. The tag workflow builds the precompiled driver, generates the ZIP and checksum, and publishes them on the GitHub Release. The public version comes from the tag. The macOS package receipt adds a leading `2.` so it upgrades the early development receipt `1.5.1.1`. For example, release `v0.0.1` uses receipt version `2.0.0.1`. Update the versioned download link in the README when preparing a new release.
+Update the README download and checksum examples. Build the archive with `./scripts/build-release vMAJOR.MINOR.PATCH`. The package receipt prefixes the tag version with `2.` to upgrade the early development receipt. Push the release commit to main and wait for the macOS workflow. Create and push an annotated version tag on the tested commit. The tag workflow publishes universal binaries in the installer ZIP and a SHA-256 checksum. Download both from the release and verify the published checksum.

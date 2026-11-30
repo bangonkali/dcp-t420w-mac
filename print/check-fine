@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The Fine encoder implements the BRJPC profile measured on the DCP-T420W.
+set -eu
+case "${1:-}" in ''|-*|*[!A-Za-z0-9.:%_-]*) echo 'Usage: check-fine printer-host' >&2; exit 2;; esac
+[ "$#" -eq 1 ] || exit 2
+host=$1
+target=$host
+case "$host" in
+    *:*) host=$(printf '%s' "$host" | /usr/bin/sed 's/%25/%/'); target="udp6:[$host]" ;;
+esac
+base=.1.3.6.1.4.1.2435.2.3.9.4.2.1.5
+# Language, auto page flip, host rotation, count of landscape-feed media,
+# followed by the quality/media/resolution records and encoder profile flags.
+values=$(LC_ALL=C /usr/bin/snmpget -v1 -c public -Oqvx -t 2 -r 1 "$target" \
+    "$base.1.2.70.1.1.2.1" "$base.1.2.69.2.1.0" "$base.1.2.69.2.3.0" \
+    "$base.5.53.6.1.0" "$base.1.2.69.2.2.0") || exit 1
+flags=$(printf '%s\n' "$values" | /usr/bin/sed -n '1,4p')
+table=$(printf '%s\n' "$values" | /usr/bin/sed '1,4d' | /usr/bin/tr -d '[:space:]"')
+if [ "$flags" = "$(printf '17\n1\n1\n0')" ] &&
+    [ "$table" = '01150301020101020201070102070202050103070203050309030102010102020107100101110101FF' ]; then
+    /usr/bin/nc -G 3 -w 3 -z "$host" 515 >/dev/null 2>&1 || {
+        echo 'The Fine queue requires the printer’s LPR service on TCP port 515.' >&2
+        exit 1
+    }
+    echo 'Matched the measured BRJPC Fine profile and reached the LPR service.'
+    exit 0
+fi
+echo 'The printer returned an unrecognized BRJPC Fine profile.' >&2
+exit 1

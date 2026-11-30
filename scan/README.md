@@ -1,25 +1,44 @@
 # Scanning with the DCP-T420W
 
-On the printer's Wi-Fi network, open **Image Capture**, choose **Brother DCP-T420W** under **Shared**, and click **Show Details**. Place your original face down, choose the output format, scan area and destination, then click **Scan**. In **Preview**, use **File → Import from Scanner → Brother DCP-T420W**. Opening the scanner can start an overview. [Image Capture guide](https://support.apple.com/guide/image-capture/image-capture-imgcp1003/mac) · [Preview guide](https://support.apple.com/guide/preview/prvw28034/mac)
+Run the normal installer with the Mac and printer on the same network. It registers **Brother DCP-T420W (Open Scanner)** for the signed-in user. In **Image Capture**, select that scanner under **Shared**, click **Show Details**, and choose a resolution, region, mode, output format and destination. In **Preview**, use **File → Import from Scanner**. The project runs a local AirScan service that acquires real pixels through the printer's Brother network scanner port. [Apple's Image Capture guide](https://support.apple.com/guide/image-capture/image-capture-imgcp1003/mac)
 
-## What the scanner offers
+The printer also advertises **Brother DCP-T420W** under its own name. Its built-in eSCL 2.63 service offers 100, 200, 300 and 600 dpi to Image Capture. A direct eSCL test on this unit returned the same 1680 × 2195 color JPEG for a half-inch region requested at 300, 600, 1200 and 1200 × 2400 dpi. The Open Scanner uses a separate transport for control of the physical acquisition.
 
-Apple’s AirScan driver on macOS 27.2.1 (Apple silicon) opened and closed a native session with the flatbed. It offered **100, 200, 300 and 600 dpi**. The eSCL 2.63 capability response advertised one flatbed region, 1-bit black-and-white, 8-bit grayscale, 24-bit RGB, JPEG and PDF. Brother lists a maximum optical resolution of 1200 × 2400 dpi. [Brother specifications](https://support.brother.com/g/b/spec.aspx?c=as_ot&lang=en&prod=dcpt420w_all)
+## Flatbed and output
 
-Effective scan resolution on this unit still needs a physical test. Another DCP-T420W owner measured a fixed-size color JPEG for several eSCL settings. To test your unit, scan the same marked region at 100 and 300 dpi and inspect both files at full size. A native 300 dpi scan should have about three times as many pixels on each axis and resolve finer detail. [Upstream scanner measurements](https://github.com/hwisu/DCP-T420W/blob/48c48fdf9fff080e3b66dc5810bd1c5fffba2c0e/PITFALLS.md#part-2--scanning)
+| Feature | Verified on the network scanner |
+| --- | --- |
+| Resolution | The device accepted square 100, 150, 200, 300, 400, 600 and 1200 dpi, plus 600 × 1200 and 1200 × 2400 dpi. It substituted 100 dpi for a 75 dpi request. |
+| Maximum acquisition | A 0.2 × 0.2 inch region scanned at 1200 × 2400 produced a native 240 × 480 pixel image with both densities recorded in the TIFF. The system scan dialog may offer only square choices. The native command below accepts independent horizontal and vertical densities. |
+| Scan region | The native protocol reported 2526 × 3484 pixels at 300 dpi and 10105 × 27874 at 1200 × 2400. This matches Brother's 213.9 × 295 mm usable region to within pixel rounding. The helper trims the scanner's JPEG block padding at the requested region edges. |
+| Color modes | The scanner sends color JPEG records. The helper preserves RGB and provides grayscale conversion and a black-and-white threshold. Physical samples verified 24-bit RGB, 8-bit gray at 300 dpi and a stored 1-bit TIFF at 400 dpi. |
+| Hardware vs. software resolution | Brother specifies 30-bit input and 24-bit color output, 10-bit input and 8-bit grayscale output. Its 19200 × 19200 figure is software interpolation in a scanner utility. Preview can resample an acquired image. TWAIN and WIA are listed for Windows. |
 
-## Troubleshooting discovery
+The dimension checks verify output samples and pixel density. Resolving power and color accuracy require an optical target. [Brother's scanner specifications](https://support.brother.com/g/b/spec.aspx?c=as_ot&lang=en&prod=dcpt420w_all)
 
-Wake the printer, check the Wi-Fi connection, and run `dns-sd -B _uscan._tcp local.` in Terminal. Press Control-C to stop browsing. If the Brother service is missing, check the network connection and local network permissions. If it appears, quit and reopen Image Capture.
+## Capture from Terminal
 
-From a source checkout with Xcode Command Line Tools installed, a maintainer can also run the following discovery check using the same ImageCaptureCore API as native clients.
+The installed helper queries the usable pixel dimensions at the requested sample density, or saves a new TIFF. Replace `printer.local` with the printer's Bonjour hostname or IP address.
+
+```sh
+scanner=/Library/Printers/DCP-T420W-Open/dcp-scan
+"$scanner" printer.local 1200x2400 info
+"$scanner" printer.local 1200x2400 color "$HOME/Pictures/detail.tiff" 0 0 1200 2400
+```
+
+The example captures a one-inch square. The last four numbers are horizontal and vertical offsets, width and height in **pixels at the requested resolution**. Omit them to capture the full bed. Available modes are `color`, `gray` and `bw`. Use a fresh output filename. A full-bed maximum-resolution image contains roughly 282 million pixels; choose a smaller area for a small original. The scanner can report busy during physical printing or while the carriage returns.
+
+## Maintenance and troubleshooting
+
+- Run `make -C scan check` for the simulator tests. They check native query and capture framing, partial streams, normal and block-aligned crops, color depth, separate X/Y density and output-file handling. The test uses a loopback TCP listener and a generated image.
+- Check the scanner's reported dimensions with `dcp-scan HOST 300x300 info`. Discovery relies on Bonjour. If the printer's hostname fails, try its current IP address. The helper connects to TCP port 54921.
+- To check macOS discovery from a source checkout, run the commands below. Use `--open` to look specifically for the project scanner. The optional `--details` argument opens and closes the device without starting acquisition. Quit apps that already hold the scanner open.
 
 ```sh
 mkdir -p build
-xcrun clang -fobjc-arc -Wall -Wextra -Werror \
-  -framework Foundation -framework ImageCaptureCore \
-  scan/check-scanner.m -o build/check-scanner
-./build/check-scanner
+xcrun clang -fobjc-arc -Wall -Wextra -Werror -framework Foundation \
+  -framework ImageCaptureCore scan/check-scanner.m -o build/check-scanner
+./build/check-scanner --open --details
 ```
 
-Close any open scanner session and run `./build/check-scanner --details` to open the flatbed, list supported resolutions and release it. Both modes finish before an overview or image acquisition.
+The native client was implemented against the documented Brother `I` capability query and `X` scan transaction, then measured on this DCP-T420W. The per-job image is streamed through a private temporary spool. [Published Brother scan protocol](https://github.com/grk/brother-escl#brother-scan-protocol-notes-port-54921) · [Network record format](https://github.com/aurimasniekis/go-brother-scan-to-network-server/blob/main/internal/brscan/brscan.go)

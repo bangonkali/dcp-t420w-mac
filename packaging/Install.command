@@ -5,7 +5,7 @@ cd -P "$(dirname "$0")/Driver"
 case "${1-}" in
     --help|-h)
         echo 'Double-click Install.command to add the Brother DCP-T420W over Wi-Fi.'
-        echo 'Usage: ./Install.command [ipp://printer.local:631/ipp/print]'
+        echo 'Usage: ./Install.command [PRINTER-IP | HOSTNAME | IPP-URI]'
         exit 0 ;;
 esac
 exec /bin/sh setup install "$@"

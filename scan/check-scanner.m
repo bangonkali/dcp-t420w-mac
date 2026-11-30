@@ -5,6 +5,7 @@
 @interface ScannerBrowser : NSObject <ICDeviceBrowserDelegate, ICScannerDeviceDelegate>
 @property(nonatomic, strong) ICScannerDevice *scanner;
 @property(nonatomic, strong) NSError *error;
+@property(nonatomic) BOOL openDriverOnly;
 @property(nonatomic) BOOL opened;
 @property(nonatomic) BOOL closed;
 @end
@@ -12,6 +13,7 @@
 @implementation ScannerBrowser
 - (void)deviceBrowser:(ICDeviceBrowser *)browser didAddDevice:(ICDevice *)device moreComing:(BOOL)more {
     if ([device isKindOfClass:ICScannerDevice.class] && device.name &&
+        (!self.openDriverOnly || [device.name isEqualToString:@"Brother DCP-T420W (Open Scanner)"]) &&
         [device.name rangeOfString:@"DCP-T420W" options:NSCaseInsensitiveSearch].location != NSNotFound) {
         self.scanner = (ICScannerDevice *)device;
     }
@@ -81,14 +83,16 @@ static BOOL checkFlatbed(ScannerBrowser *delegate) {
 }
 
 int main(int argc, const char **argv) {
-    BOOL details = argc == 2 && strcmp(argv[1], "--details") == 0;
-    if (argc != 1 && !details) {
-        fprintf(stderr, "Usage: check-scanner [--details]\n");
-        return 2;
+    BOOL details = NO, openOnly = NO;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--details")) details = YES;
+        else if (!strcmp(argv[i], "--open")) openOnly = YES;
+        else { fprintf(stderr, "Usage: check-scanner [--open] [--details]\n"); return 2; }
     }
     @autoreleasepool {
         // Keep the delegate alive throughout asynchronous browsing.
         ScannerBrowser *delegate __attribute__((objc_precise_lifetime)) = [ScannerBrowser new];
+        delegate.openDriverOnly = openOnly;
         ICDeviceBrowser *browser = [ICDeviceBrowser new];
         browser.delegate = delegate;
         browser.browsedDeviceTypeMask = (ICDeviceTypeMask)(ICDeviceTypeMaskScanner |
